@@ -1,0 +1,66 @@
+name: Playwright Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  tests:
+    name: API + UI tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run tests
+        run: npx playwright test
+
+      - name: Upload HTML report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 14
+
+  bug-detection:
+    name: Suite detects known bugs (bug mode)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      # Failures are EXPECTED here, so this step must not stop the job.
+      - name: Run tests against the app with BUG-001 and BUG-002 re-introduced
+        run: npx playwright test --reporter=json --retries=0 || true
+        env:
+          EVENTHUB_BUGS: BUG-001,BUG-002
+          PLAYWRIGHT_JSON_OUTPUT_NAME: bug-mode-results.json
+
+      - name: Check that exactly the bug-tagged tests failed
+        run: node scripts/verify-bug-detection.js bug-mode-results.json
